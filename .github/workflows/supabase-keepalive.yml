@@ -2,8 +2,8 @@ name: Supabase Keep-Alive
 
 on:
   schedule:
-    # รันอัตโนมัติทุกๆ 3 วัน เวลา 08:00 น. ตามเวลาประเทศไทย (01:00 UTC)
-    - cron: '0 1 */3 * *'
+    # รันอัตโนมัติทุกๆ 2 วัน เวลา 08:00 น. ตามเวลาประเทศไทย (01:00 UTC)
+    - cron: '0 1 */2 * *'
   workflow_dispatch: # สามารถกดรันทดสอบเองได้จากหน้า GitHub Actions
 
 jobs:
@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Ping Supabase Database
+      - name: Ping Supabase Database (with retry)
         env:
           SECRET_URL: ${{ secrets.VITE_SUPABASE_URL }}
           SECRET_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
@@ -33,14 +33,38 @@ jobs:
             exit 1
           fi
 
-          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-            "${SUPABASE_URL}/rest/v1/tomsmoothie_menu_items?select=id&limit=1" \
-            -H "apikey: ${SUPABASE_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_KEY}")
+          MAX_RETRIES=3
+          RETRY_DELAY=10
+          SUCCESS=0
 
-          echo "Supabase keep-alive ping HTTP status: ${HTTP_STATUS}"
-          if [ "$HTTP_STATUS" -lt 200 ] || [ "$HTTP_STATUS" -ge 300 ]; then
-            echo "Keep-alive ping failed!"
+          for ATTEMPT in $(seq 1 $MAX_RETRIES); do
+            echo "Attempt ${ATTEMPT}/${MAX_RETRIES}: Pinging Supabase..."
+
+            REST_STATUS=$(curl -sS --max-time 20 -o /dev/null -w "%{http_code}" \
+              "${SUPABASE_URL}/rest/v1/tomsmoothie_menu_items?select=id&limit=1" \
+              -H "apikey: ${SUPABASE_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_KEY}" || echo "000")
+
+            AUTH_STATUS=$(curl -sS --max-time 20 -o /dev/null -w "%{http_code}" \
+              "${SUPABASE_URL}/auth/v1/health" \
+              -H "apikey: ${SUPABASE_KEY}" || echo "000")
+
+            echo "REST HTTP status: ${REST_STATUS}, Auth Health HTTP status: ${AUTH_STATUS}"
+
+            if [ "$REST_STATUS" -ge 200 ] && [ "$REST_STATUS" -lt 300 ]; then
+              SUCCESS=1
+              break
+            fi
+
+            if [ "$ATTEMPT" -lt "$MAX_RETRIES" ]; then
+              echo "Ping failed, retrying in ${RETRY_DELAY}s..."
+              sleep $RETRY_DELAY
+            fi
+          done
+
+          if [ "$SUCCESS" -ne 1 ]; then
+            echo "Keep-alive ping failed after ${MAX_RETRIES} attempts!"
             exit 1
           fi
+
           echo "Supabase is awake and healthy!"
