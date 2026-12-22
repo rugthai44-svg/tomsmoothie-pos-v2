@@ -1469,7 +1469,13 @@ END $$;`;
               </button>
 
               <button
-                onClick={() => window.open('https://supabase.com/dashboard/project/vxktchfeluhgrovmqbcr/sql/new', '_blank')}
+                onClick={() => {
+                  const match = (import.meta.env.VITE_SUPABASE_URL || '').match(/^https?:\/\/([^.]+)\.supabase\.co/);
+                  const url = match
+                    ? `https://supabase.com/dashboard/project/${match[1]}/sql/new`
+                    : 'https://supabase.com/dashboard';
+                  window.open(url, '_blank');
+                }}
                 className="btn btn-secondary"
                 style={{ flex: 1, padding: '10px' }}
               >
